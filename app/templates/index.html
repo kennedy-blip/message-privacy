@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mesocr | Secure Chat</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/crypto-js/4.1.1/crypto-js.min.js"></script>
+</head>
+<body>
+    <div class="chat-container">
+        <header>
+            <h1>🔐 mesocr</h1>
+            <p id="status-text">End-to-End Encrypted</p>
+        </header>
+
+        <div id="setup">
+            <input type="text" id="roomId" placeholder="Room Name (e.g. Lobby)">
+            <input type="password" id="password" placeholder="Encryption Password">
+            <button onclick="connect()">Join Secure Room</button>
+        </div>
+
+        <div id="chat-box" style="display:none;">
+            <div id="messages"></div>
+            <div class="input-area">
+                <input type="text" id="messageInput" placeholder="Write a message...">
+                <button id="sendBtn" onclick="sendMessage()">Send</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let ws;
+        let password;
+
+        function connect() {
+            password = document.getElementById('password').value;
+            const roomId = document.getElementById('roomId').value;
+            if (!password || !roomId) return alert("Please enter a Room ID and Password");
+
+            const clientId = Math.random().toString(36).substring(7);
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            ws = new WebSocket(`${protocol}//${window.location.host}/ws/${clientId}`);
+
+            ws.onmessage = function(event) {
+                const data = event.data;
+                const messagesDiv = document.getElementById('messages');
+                const msgDiv = document.createElement('div');
+                const now = new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'});
+
+                if (data.startsWith("SYSTEM:")) {
+                    msgDiv.className = "system-msg";
+                    msgDiv.innerHTML = `<span>${data.replace("SYSTEM:", "")} • ${now}</span>`;
+                } else {
+                    try {
+                        const bytes = CryptoJS.AES.decrypt(data, password);
+                        const decryptedText = bytes.toString(CryptoJS.enc.Utf8);
+                        
+                        if (decryptedText) {
+                            msgDiv.className = "msg-bubble";
+                            msgDiv.innerHTML = `<small>${now}</small><p>${decryptedText}</p>`;
+                        } else {
+                            msgDiv.className = "msg-error";
+                            msgDiv.innerText = "[Decryption Failed: Wrong Password]";
+                        }
+                    } catch(e) {
+                        msgDiv.className = "msg-error";
+                        msgDiv.innerText = "[Corrupted Data]";
+                    }
+                }
+
+                messagesDiv.appendChild(msgDiv);
+                messagesDiv.scrollTop = messagesDiv.scrollHeight; // AUTO-SCROLL
+            };
+
+            document.getElementById('setup').style.display = 'none';
+            document.getElementById('chat-box').style.display = 'block';
+        }
+
+        function sendMessage() {
+            const input = document.getElementById('messageInput');
+            if (!input.value.trim()) return;
+            
+            // Client-side encryption
+            const encrypted = CryptoJS.AES.encrypt(input.value, password).toString();
+            ws.send(encrypted);
+            input.value = '';
+        }
+
+        // Enter key support
+        document.addEventListener("keypress", function(e) {
+            if (e.key === "Enter" && document.getElementById('chat-box').style.display === 'block') {
+                sendMessage();
+            }
+        });
+    </script>
+</body>
+</html>
